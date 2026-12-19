@@ -3,7 +3,7 @@
   "kind": "plugin",
   "id": "gofile",
   "name": "Gofile",
-  "version": "1.0",
+  "version": "1.0.1",
   "author": "Hejka IM",
   "description": "Wymiana plików w rozmowie przez gofile.io: plik wysłany z okna rozmowy (forma doręczenia „Gofile”) trafia na Gofile, a rozmówca dostaje odnośnik do pobrania. Działa w każdej rozmowie i pokoju, także gdy serwer konta nie ma wysyłania plików.",
   "license": "GPL-3.0-or-later",
@@ -14,7 +14,7 @@
     "http": ["*.gofile.io"],
     "upload": { "label": "Gofile", "description": "Plik na gofile.io – rozmówca dostaje odnośnik do pobrania" },
     "settings": [
-      { "id": "tekst", "label": "Tekst przed odnośnikiem", "type": "text", "max": 200, "default": "Plik {nazwa} ({rozmiar}) do pobrania z Gofile:",
+      { "id": "tekst", "label": "Tekst przed odnośnikiem", "type": "text", "max": 200, "default": "Plik {nazwa}, {rozmiar}, do pobrania z Gofile:",
         "help": "{nazwa} – nazwa pliku, {rozmiar} – rozmiar. Pusty – sama nazwa, rozmiar i odnośnik." },
       { "id": "serwer", "label": "Serwer wysyłania", "type": "text", "max": 64, "default": "upload.gofile.io", "group": "Zaawansowane",
         "help": "Nazwa serwera w domenie gofile.io, np. upload-eu-par.gofile.io (bliższy region)." },

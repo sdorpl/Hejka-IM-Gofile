@@ -7,7 +7,8 @@ i sieci dodatków), także gdy serwer konta nie ma wysyłania plików (HTTP File
 Napisana wyłącznie na API z [Hejka IM SDK](https://github.com/sdorpl/hejka-im-sdk) – forma doręczenia plików
 (`plugin.upload`, uprawnienie `files.upload`), opis w `docs/WTYCZKI.md` SDK, „Forma doręczenia plików”.
 
-**Wymaga programu Hejka IM 0.9.9 lub nowszego** (starszy odrzuci paczkę przy instalacji).
+**Wymaga programu Hejka IM 0.9.10 lub nowszego** – starszy (także 0.9.9) nie zna formy doręczenia wtyczek
+i odrzuci paczkę przy instalacji („unknown field `upload`”).
 
 ## Jak działa
 
@@ -18,7 +19,7 @@ Napisana wyłącznie na API z [Hejka IM SDK](https://github.com/sdorpl/hejka-im-
 4. Rozmówca dostaje wiadomość, np.:
 
    ```
-   Plik raport.pdf (1,2 MB) do pobrania z Gofile:
+   Plik raport.pdf, 1,2 MB, do pobrania z Gofile:
    https://gofile.io/d/AbC123
    ```
 
@@ -30,7 +31,7 @@ Program → „Dodatki…” → Wtyczki → Gofile:
 
 | Pole | Znaczenie |
 |---|---|
-| Tekst przed odnośnikiem | `{nazwa}` i `{rozmiar}` zamieniane na nazwę i rozmiar pliku; pusty – „nazwa (rozmiar): odnośnik” |
+| Tekst przed odnośnikiem | `{nazwa}` i `{rozmiar}` zamieniane na nazwę i rozmiar pliku; pusty – „nazwa, rozmiar: odnośnik” |
 | Serwer wysyłania | domyślnie `upload.gofile.io`; można wpisać serwer regionu w domenie gofile.io |
 | Token konta Gofile | nieobowiązkowy (profil na gofile.io); bez niego każdy plik trafia do nowego folderu gościa |
 | Identyfikator folderu | nieobowiązkowy, tylko z tokenem – folder na koncie |

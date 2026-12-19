@@ -1,4 +1,4 @@
-// Gofile – wymiana plików w rozmowie przez gofile.io (wtyczka Hejka IM, API 3, program 0.9.9+).
+// Gofile – wymiana plików w rozmowie przez gofile.io (wtyczka Hejka IM, API 3, program 0.9.10+).
 //
 // Użytkownik wysyła plik jak zwykle z okna rozmowy (przycisk, schowek, przeciągnięcie) i w oknie
 // „Forma doręczenia” wybiera „Gofile” (`plugin.upload` w addon.json). Program wysyła wtyczce zdarzenie
