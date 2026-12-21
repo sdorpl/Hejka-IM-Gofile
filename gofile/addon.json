@@ -3,19 +3,25 @@
   "kind": "plugin",
   "id": "gofile",
   "name": "Gofile",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "Hejka IM",
-  "description": "Wymiana plików w rozmowie przez gofile.io: plik wysłany z okna rozmowy (forma doręczenia „Gofile”) trafia na Gofile, a rozmówca dostaje odnośnik do pobrania. Działa w każdej rozmowie i pokoju, także gdy serwer konta nie ma wysyłania plików.",
+  "description": "Wymiana plików w rozmowie przez gofile.io: plik wysłany z okna rozmowy (forma doręczenia „Gofile”) trafia na Gofile, a rozmówca dostaje odnośnik do pobrania. Działa w każdej rozmowie i pokoju, także gdy serwer konta nie ma wysyłania plików. Okno „Pliki na Gofile” (menu Program) pokazuje wysłane pliki i ich odnośniki. Wymaga Hejka IM 0.9.20 lub nowszego.",
   "license": "GPL-3.0-or-later",
+  "opens": { "pliki": { "view": "pliki", "window": { "mode": "own", "width": 760, "height": 480 } } },
   "plugin": {
     "api": 3,
     "script": "plugin.js",
-    "permissions": ["files.upload", "http", "notify"],
+    "permissions": ["files.upload", "http", "notify", "storage", "ui.windows"],
     "http": ["*.gofile.io"],
     "upload": { "label": "Gofile", "description": "Plik na gofile.io – rozmówca dostaje odnośnik do pobrania" },
+    "commands": [
+      { "id": "pliki", "label": "Pliki na Gofile…", "place": "program", "icon": "transfers" }
+    ],
     "settings": [
       { "id": "tekst", "label": "Tekst przed odnośnikiem", "type": "text", "max": 200, "default": "Plik {nazwa}, {rozmiar}, do pobrania z Gofile:",
         "help": "{nazwa} – nazwa pliku, {rozmiar} – rozmiar. Pusty – sama nazwa, rozmiar i odnośnik." },
+      { "id": "historia", "label": "Pamiętaj wysłane pliki", "type": "bool", "default": true,
+        "help": "Lista w oknie Program → „Pliki na Gofile…” (najwyżej 50 ostatnich), tylko na tym urządzeniu." },
       { "id": "serwer", "label": "Serwer wysyłania", "type": "text", "max": 64, "default": "upload.gofile.io", "group": "Zaawansowane",
         "help": "Nazwa serwera w domenie gofile.io, np. upload-eu-par.gofile.io (bliższy region)." },
       { "id": "token", "label": "Token konta Gofile (nieobowiązkowy)", "type": "text", "max": 128, "default": "", "group": "Zaawansowane",

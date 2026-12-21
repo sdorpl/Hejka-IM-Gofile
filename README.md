@@ -7,8 +7,8 @@ i sieci dodatków), także gdy serwer konta nie ma wysyłania plików (HTTP File
 Napisana wyłącznie na API z [Hejka IM SDK](https://github.com/sdorpl/hejka-im-sdk) – forma doręczenia plików
 (`plugin.upload`, uprawnienie `files.upload`), opis w `docs/WTYCZKI.md` SDK, „Forma doręczenia plików”.
 
-**Wymaga programu Hejka IM 0.9.10 lub nowszego** – starszy (także 0.9.9) nie zna formy doręczenia wtyczek
-i odrzuci paczkę przy instalacji („unknown field `upload`”).
+**Od wersji 1.1.0 wymaga programu Hejka IM 0.9.20 lub nowszego** (własne okna wtyczek, uprawnienie `ui.windows`) –
+starszy odrzuci paczkę przy instalacji. Dla programu 0.9.10–0.9.19 zostaje wtyczka 1.0.1.
 
 ## Jak działa
 
@@ -25,6 +25,12 @@ i odrzuci paczkę przy instalacji („unknown field `upload`”).
 
 Błąd (np. limit usługi) – komunikat i przycisk „Ponów” w oknie rozmowy.
 
+## Pliki na Gofile
+
+Program → „Pliki na Gofile…” pokazuje wysłane pliki (do 50 ostatnich; przy długich nazwach mniej – limit danych
+wtyczki): rozmiar, datę, odbiorcę i odnośnik do skopiowania albo otwarcia w przeglądarce. Lista jest tylko na tym
+urządzeniu; usunięcie z niej nie usuwa pliku z Gofile. Zapisywanie wyłącza ustawienie „Pamiętaj wysłane pliki”.
+
 ## Ustawienia
 
 Program → „Dodatki…” → Wtyczki → Gofile:
@@ -32,6 +38,7 @@ Program → „Dodatki…” → Wtyczki → Gofile:
 | Pole | Znaczenie |
 |---|---|
 | Tekst przed odnośnikiem | `{nazwa}` i `{rozmiar}` zamieniane na nazwę i rozmiar pliku; pusty – „nazwa, rozmiar: odnośnik” |
+| Pamiętaj wysłane pliki | lista w oknie „Pliki na Gofile” (domyślnie włączone) |
 | Serwer wysyłania | domyślnie `upload.gofile.io`; można wpisać serwer regionu w domenie gofile.io |
 | Token konta Gofile | nieobowiązkowy (profil na gofile.io); bez niego każdy plik trafia do nowego folderu gościa |
 | Identyfikator folderu | nieobowiązkowy, tylko z tokenem – folder na koncie |
@@ -40,7 +47,9 @@ Program → „Dodatki…” → Wtyczki → Gofile:
 
 - `files.upload` – forma doręczenia w oknie „Forma doręczenia”;
 - `http` – tylko serwery `*.gofile.io` (tam program wysyła pliki);
-- `notify` – podpowiedź o złych ustawieniach.
+- `notify` – podpowiedź o złych ustawieniach;
+- `storage` – lista wysłanych plików;
+- `ui.windows` – okno „Pliki na Gofile”.
 
 Token trafia tylko w nagłówku `Authorization` żądania do gofile.io.
 
