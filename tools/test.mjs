@@ -16,8 +16,8 @@ const allViews = [];
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const parse = (x) => JSON.parse(JSON.stringify(x));
 
-function start({ settings = {}, store = {}, http, reply } = {}) {
-  const t = { store, sent: [], done: [], errors: [], logs: [], posts: [], gets: [], views: [], inserted: [], notes: [], urls: [], dialogs: [] };
+function start({ settings = {}, store = {}, http, reply, modern } = {}) {
+  const t = { store, sent: [], done: [], errors: [], logs: [], posts: [], gets: [], requests: [], views: [], inserted: [], notes: [], urls: [], asks: [] };
   const handlers = {};
   let n = 10;
   const server = http || ((url, body) => {
@@ -40,7 +40,7 @@ function start({ settings = {}, store = {}, http, reply } = {}) {
     open: async () => {},
     openUrl: async (u) => { t.urls.push(u); },
     insertText: async (...a) => { t.inserted.push(a); },
-    dialog: async (r) => { t.dialogs.push(r); },
+    dialog: async (request, d) => { t.asks.push({ request, ...parse(d) }); },
     storage: { get: async (k) => store[k] ?? null, set: async (k, v) => { if (v === null) delete store[k]; else store[k] = v; } },
     http: { get: async (u) => { t.gets.push(u); return answer(u); }, post: async (u, b, type) => { t.posts.push([u, JSON.parse(b), type]); return answer(u, b); } },
     views: { open: async (view, c) => { const v = { ...parse(c), view }; t.views.push(v); allViews.push(v); } },
@@ -50,7 +50,10 @@ function start({ settings = {}, store = {}, http, reply } = {}) {
       error: async (...a) => { t.errors.push(a); },
     },
   };
-  vm.runInNewContext(code, { hejka, console, setTimeout, clearTimeout });
+  // Program od 0.9.28: `hejka.http.request`.
+  if (modern) hejka.http.request = async (u, o) => { const q = { path: new URL(u).pathname, ...parse(o) }; t.requests.push(q);
+    const r = await modern(q, () => server(u, o.body)); return { status: 200, headers: {}, body: JSON.stringify(r && typeof r.status === "string" ? r : { status: "ok", data: r }) }; };
+  vm.runInNewContext(code, { hejka, console, setTimeout, clearTimeout, crypto: globalThis.crypto, TextEncoder });
   t.hejka = hejka;
   t.emit = async (e, d) => { for (const fn of handlers[e] || []) await fn(d); };
   t.file = (upload, more) => t.emit("file-upload", { upload, account: 1, jid: "ola@example.org", room: false, name: `plik${upload}.pdf`, size: 2048, type: "application/pdf", ...more });
@@ -158,6 +161,71 @@ const tests = {
     const bad = start({ settings: { token: "moj-token" }, http: () => new Error("HTTP 401") });
     await bad.emit("command", { command: "konto", account: null, jid: null });
     assert.match(JSON.stringify(bad.views.at(-1)), /Nie udało się/);
+  },
+  "starszy program: bez usuwania i haseł": async () => {
+    const t = start();
+    await t.file(1);
+    await t.emit("command", { command: "pliki", account: null, jid: null });
+    assert.equal(t.views.at(-1).blocks.find((b) => b.id === "files").items[1].menu.length, 3);
+  },
+  "usuwanie z Gofile": async () => {
+    let refuse = "";
+    const t = start({ modern: (q, plain) => (q.method === "DELETE"
+      ? { [id(901)]: { status: refuse || "ok", data: {} } } : plain()) });
+    await t.file(1);
+    const token = JSON.parse(t.store.gosc).token;
+    await t.emit("command", { command: "pliki", account: null, jid: null });
+    const item = JSON.parse(t.store.pliki)[0].id;
+    await t.click("pliki", { block: "files", item });
+    await t.click("pliki", { action: "remove" });
+    assert.ok(!t.requests.some((q) => q.method === "DELETE"), "najpierw pytanie");
+    await t.emit("dialog-reply", { request: 3, button: "no" });
+    await t.emit("dialog-reply", { request: 3, button: "yes" });
+    assert.ok(!t.requests.some((q) => q.method === "DELETE"), "odpowiedź bez pytania");
+    refuse = "error-owner";
+    await t.click("pliki", { block: "files", item, action: 3 });
+    await t.emit("dialog-reply", { request: 3, button: "yes" });
+    assert.match(t.notes[0], /innego konta/);
+    assert.equal(JSON.parse(t.store.pliki).length, 1);
+    refuse = "";
+    await t.click("pliki", { block: "files", item, action: 3 });
+    await t.emit("dialog-reply", { request: 3, button: "yes" });
+    const q = t.requests.at(-1);
+    assert.deepEqual([q.path, q.headers.Authorization, JSON.parse(q.body)], ["/contents", `Bearer ${token}`, { contentsId: id(901) }]);
+    assert.equal(JSON.parse(t.store.pliki).length, 0);
+    assert.equal(t.gets.length + t.posts.length, 0);
+    assert.ok(!t.logs.join().includes(token));
+  },
+  "hasło i wygaśnięcie folderu": async () => {
+    let refuse = false;
+    const t = start({ modern: (q, plain) => (q.method === "PUT" ? (refuse ? { status: "error-notFound" } : {}) : plain()) });
+    await t.file(1);
+    await t.emit("command", { command: "pliki", account: null, jid: null });
+    const item = JSON.parse(t.store.pliki)[0].id;
+    await t.click("pliki", { block: "files", item });
+    await t.click("pliki", { action: "folder" });
+    const puts = () => t.requests.filter((q) => q.method === "PUT").map((q) => JSON.parse(q.body));
+    const apply = (values) => t.click("folder", { action: "apply", values: { haslo: "", wygasa: "", ...values } });
+    await apply({ haslo: "abc" });
+    await apply({});
+    assert.equal(puts().length, 0);
+    await apply({ haslo: "test1234" });
+    assert.deepEqual(puts()[0], { attribute: "password", attributeValue: "937e8d5fbb48bd4949536cd65b8d35c426b80d2f830c5c308e2cdec422ae2244" });
+    assert.equal(t.requests.at(-1).path, `/contents/${id(801)}/update`);
+    assert.ok(!JSON.stringify([t.store, t.logs]).includes("test1234"));
+    await apply({ wygasa: "7" });
+    assert.equal(puts().length, 1, "data dopiero po pytaniu");
+    assert.match(t.asks.at(-1).text, /trwale usunie/);
+    await t.emit("dialog-reply", { request: 4, button: "yes" });
+    assert.ok(Math.abs(puts()[1].attributeValue - Date.now() / 1000 - 7 * 86400) < 5);
+    assert.ok(JSON.parse(t.store.pliki)[0].exp > Date.now());
+    await apply({ bez_hasla: "1", wygasa: "never" });
+    assert.deepEqual(puts().slice(2), [{ attribute: "password", attributeValue: "" }, { attribute: "expiry", attributeValue: "" }]);
+    assert.deepEqual([JSON.parse(t.store.pliki)[0].pw, JSON.parse(t.store.pliki)[0].exp], [undefined, undefined]);
+    refuse = true;
+    await apply({ haslo: "test1234" });
+    assert.match(JSON.stringify(t.views.filter((v) => v.view === "folder").at(-1)), /Nie udało się/);
+    assert.equal(JSON.parse(t.store.pliki)[0].pw, undefined);
   },
   "50 plików mieści się w danych wtyczki": async () => {
     const t = start();

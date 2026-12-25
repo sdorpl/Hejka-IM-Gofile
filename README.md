@@ -35,6 +35,17 @@ Od 1.2.0 lista jest podzielona na dni, a menu „⋮” pliku otwiera stronę, w
 (tylko rozmowy z kontaktem, nie pokoje) albo usuwa wpis. Menu kontaktu → „Pliki wysłane przez Gofile…” pokazuje
 tylko pliki z tej rozmowy.
 
+## Usuwanie, hasło i data wygaśnięcia
+
+Od 1.3.0, tylko w programie Hejka IM 0.9.28 lub nowszym (w starszym tych poleceń nie ma), dla plików wysłanych od wersji
+1.2.0 na konto, którego wtyczka nadal używa:
+
+- „Usuń z Gofile…” – trwale usuwa plik z Gofile (po pytaniu) i z listy; folder zostaje;
+- „Hasło i wygaśnięcie…” – ustawia albo usuwa hasło i datę wygaśnięcia folderu, czyli wszystkich plików pod tym
+  odnośnikiem. Przy koncie gościa i bezpłatnym Gofile po tej dacie **trwale usuwa** folder z plikami; okno o to pyta.
+
+Hasła wtyczka nie zapisuje. Lista pamięta tylko to, co ustawiono w tym oknie – zmian zrobionych na gofile.io nie widzi.
+
 ## Konto Gofile
 
 Bez własnego tokenu wtyczka zakłada przy pierwszym pliku jedno konto gościa i używa go dalej; każdy plik ma osobny
@@ -66,8 +77,9 @@ Program → „Dodatki…” → Wtyczki → Gofile:
 - `storage` – lista wysłanych plików, konto gościa z tokenem i foldery rozmów;
 - `ui.windows` – okna „Pliki na Gofile” i „Konto Gofile”.
 
-Token trafia tylko do gofile.io, zawsze przez HTTPS: w nagłówku `Authorization` przy pliku, w adresie zapytania
-o stan konta i w treści prośby o nowy folder. Nie ma go w dzienniku wtyczki.
+Token trafia tylko do gofile.io, zawsze przez HTTPS: w nagłówku `Authorization`. Program starszy niż
+0.9.28 nie pozwala na nagłówki w innych zapytaniach niż wysłanie pliku – wtedy token idzie w adresie zapytania o stan
+konta i w treści prośby o nowy folder. Nie ma go w dzienniku wtyczki.
 
 ## Paczka
 

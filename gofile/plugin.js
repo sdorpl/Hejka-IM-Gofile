@@ -13,23 +13,29 @@
 // - POST https://upload.gofile.io/uploadfile, plik w polu „file”, opcjonalnie „folderId” i nagłówek
 //   „Authorization: Bearer <token>”; odpowiedź { status: "ok", data: { id, downloadPage, … } };
 // - https://api.gofile.io: POST /accounts (nowe konto gościa), GET /accounts/getid, GET /accounts/{id},
-//   POST /contents/createFolder. `hejka.http` nie ma nagłówków, więc token idzie w adresie GET albo w treści
-//   POST (oba sposoby opisuje API). Usuwanie i hasła folderów wymagają DELETE i PUT – tych metod wtyczka nie ma.
+//   POST /contents/createFolder, a od programu 0.9.28 także DELETE /contents (usunięcie pliku)
+//   i PUT /contents/{id}/update (hasło i data wygaśnięcia folderu).
+// Program od 0.9.28 ma `hejka.http.request` (metody, nagłówki). Starszy – tylko GET i POST bez nagłówków: token idzie
+// w adresie GET albo w treści POST (oba sposoby opisuje API), a usuwania i zabezpieczania folderu nie ma w oknie.
 "use strict";
 
 const DOMAIN = ".gofile.io";
 const API = "https://api.gofile.io";
 const WINDOW = { mode: "own", width: 760, height: 480 };
 const ACCOUNT_WINDOW = { mode: "own", width: 520, height: 460 };
+const FOLDER_WINDOW = { mode: "own", width: 520, height: 460 };
 const ASK_CLEAR = 1; // numery okien `dialog`
 const ASK_GUEST = 2;
+const ASK_DELETE = 3;
+const ASK_EXPIRY = 4;
 const MAX_FILES = 50;
 const MAX_FOLDERS = 60; // zapamiętane foldery rozmów
 const MAX_STORE = 15000; // bajty; program przyjmuje do 16 KiB w jednej wartości
 const PREPARE_MS = 25000; // konto i folder przed wysyłką; na `upload.send` program czeka 60 s
 
-let files = []; // od najnowszego: { id, name, size, to, time, url, account?, room?, cid?, dir? }; `cid`, `dir` –
-                // plik i folder na Gofile, tylko gdy poszedł na znane konto (token)
+let files = []; // od najnowszego: { id, name, size, to, time, url, account?, room?, cid?, dir?, pw?, exp? }; `cid`, `dir` –
+                // plik i folder na Gofile, tylko gdy poszedł na znane konto (token);
+                // `pw`, `exp` – hasło i data wygaśnięcia folderu ustawione w tym oknie (stanu z Gofile API nie podaje)
 let guest = null; // zapamiętane konto gościa: { id, token, root }
 let folders = []; // foldery rozmów, od najnowszego: { chat, owner, id }
 let selected = null;
@@ -37,6 +43,10 @@ let only = null; // lista tylko jednej rozmowy: { account, jid }
 let shown = false; // okno „Pliki na Gofile” jest otwarte
 let accountShown = false; // okno „Konto Gofile” jest otwarte
 let tokenShown = false;
+let folderOf = null; // identyfikator wpisu, którego folder jest w oknie „Folder na Gofile”
+let asked = null; // czego dotyczy otwarte pytanie (`dialog`)
+
+const canRequest = typeof hejka.http.request === "function"; // program od 0.9.28
 
 const load = (key, take) => hejka.storage.get(key).then((t) => { if (t) take(JSON.parse(t)); })
   .catch((e) => hejka.log(`dane „${key}”: ${e.message || e}`));
@@ -84,7 +94,11 @@ const inChat = (f, c) => f.to === c.jid.slice(0, 120) && (f.account === undefine
 /** Wstawić odnośnik można tylko do rozmowy z kontaktem: dla pokoju `insert-text` otworzyłby rozmowę z jego adresem,
  *  a wpisy sprzed 1.2.0 nie mają numeru konta. */
 const canInsert = (f) => f.account !== undefined && !f.room;
+/** Plikiem na Gofile zarządza tylko konto, na które poszedł. */
+const canManage = (f) => canRequest && Boolean(f.cid && (ownToken() || guest));
 const menu = (f) => [["open", "Otwórz stronę"], ...(canInsert(f) ? [["insert", "Wstaw odnośnik do rozmowy"]] : []),
+  ...(canManage(f) && f.dir ? [["folder", "Hasło i wygaśnięcie…"]] : []),
+  ...(canManage(f) ? [["remove", "Usuń z Gofile…"]] : []),
   ["forget", "Usuń z listy"]];
 
 function draw() {
@@ -93,12 +107,15 @@ function draw() {
   const view = { layout: "master-detail", window: WINDOW };
   if (f) {
     view.detail = { title: f.name.slice(0, 80), blocks: [
-      ui.table("dane", ["", ""], [["Rozmiar", size(f.size)], ["Wysłano", when(f.time)], [f.room ? "Pokój" : "Do", f.to]]),
+      ui.table("dane", ["", ""], [["Rozmiar", size(f.size)], ["Wysłano", when(f.time)], [f.room ? "Pokój" : "Do", f.to],
+        ...(f.pw ? [["Hasło", "ustawione"]] : []), ...(f.exp ? [["Folder wygasa", when(f.exp)]] : [])]),
       ui.fields([ui.text(`url-${f.id}`.slice(0, 32), "Odnośnik do pobrania", f.url, { max: 500 })]),
       ui.buttons([ui.button("open", "Otwórz stronę", { primary: true }),
         ...(canInsert(f) ? [ui.button("insert", "Wstaw do rozmowy")] : []),
+        ...(canManage(f) ? [...(f.dir ? [ui.button("folder", "Hasło i wygaśnięcie…")] : []),
+          ui.button("remove", "Usuń z Gofile…", { danger: true })] : []),
         ui.button("forget", "Usuń z listy")]),
-      ui.dim("Usunięcie z listy nie usuwa pliku z Gofile. Gofile sam kasuje nieużywane pliki gości."),
+      ui.dim("„Usuń z listy” nie usuwa pliku z Gofile. Gofile sam kasuje nieużywane pliki gości."),
     ] };
   }
   const items = [];
@@ -121,14 +138,21 @@ function draw() {
   ], view));
 }
 
-/** Zapytanie do API Gofile: bez `body` – GET, z `body` – POST. Wynik to pole „data”. */
-async function api(path, token, body) {
-  const r = body
+/** Zapytanie do API Gofile: bez `body` – GET, z `body` – POST albo `method`. Wynik to pole „data”; odmowa ma `status`. */
+async function api(path, token, body, method = body ? "POST" : "GET") {
+  const r = canRequest ? await hejka.http.request(API + path, {
+    method,
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { "Content-Type": "application/json" } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  }) : body
     ? await hejka.http.post(API + path, JSON.stringify(token ? { ...body, token } : body), "application/json")
     : await hejka.http.get(`${API}${path}?token=${encodeURIComponent(token)}`);
   let j = null;
   try { j = JSON.parse(r.body); } catch (_) { /* niżej */ }
-  if (!j || j.status !== "ok" || !j.data) throw new Error(refusal(j && j.status));
+  if (!j || j.status !== "ok" || !j.data) {
+    const status = j && typeof j.status === "string" ? j.status : "";
+    throw Object.assign(new Error(refusal(status)), { status });
+  }
   return j.data;
 }
 
@@ -292,6 +316,82 @@ async function drawAccount() {
   return show(blocks);
 }
 
+/** Usuwa plik z Gofile, potem wpis z listy. Folder zostaje – mogą w nim być inne pliki. */
+async function removeFile(id) {
+  const f = files.find((x) => x.id === id);
+  if (!f || !canManage(f)) return;
+  try {
+    const d = await api("/contents", ownToken() || guest.token, { contentsId: f.cid }, "DELETE");
+    // Każdy identyfikator ma własny wynik; pliku, którego już nie ma, odpowiedź nie wymienia.
+    const one = d[f.cid];
+    if (one && one.status !== "ok") throw Object.assign(new Error(refusal(one.status)), { status: one.status });
+  } catch (e) {
+    if (e.status !== "error-notFound") {
+      await hejka.notify(`Nie usunięto pliku „${f.name.slice(0, 80)}”: ${reason(e)}`);
+      return;
+    }
+  }
+  hejka.log(`usunięto z Gofile: ${f.name}`);
+  await act.forget(f);
+}
+
+const EXPIRY = { "": "Bez zmian", 1: "Za 1 dzień", 7: "Za 7 dni", 30: "Za 30 dni", never: "Usuń datę wygaśnięcia" };
+
+/** Okno „Folder na Gofile”: hasło i data wygaśnięcia folderu z plikiem `folderOf`. */
+function drawFolder(notice) {
+  const f = files.find((x) => x.id === folderOf);
+  if (!f || !f.dir) return undefined;
+  const count = files.filter((x) => x.dir === f.dir).length;
+  return hejka.views.open("folder", ui.view("Folder na Gofile", [
+    ...(notice ? [ui.notice(...notice)] : []),
+    ui.table("dane", ["", ""], [["Plik", f.name], ["Pliki z listy w tym folderze", String(count)],
+      ["Hasło", f.pw ? "ustawione" : "–"], ["Wygasa", f.exp ? when(f.exp) : "–"]]),
+    ui.fields([
+      ui.text("haslo", "Nowe hasło", "", { max: 100, placeholder: "bez zmian",
+        description: "Od 4 do 100 znaków. Podaj je rozmówcy osobno – wtyczka go nie zapisuje." }),
+      ...(f.pw ? [ui.check("bez_hasla", "Usuń hasło", false)] : []),
+      ui.select("wygasa", "Data wygaśnięcia", "", Object.entries(EXPIRY).map(([value, label]) => ({ value, label }))),
+    ]),
+    ui.dim("Ustawienia dotyczą całego folderu, czyli wszystkich plików pod tym odnośnikiem."),
+    ui.buttons([ui.button("apply", "Zastosuj", { primary: true, busy: "wait" })]),
+  ], { layout: "form", window: FOLDER_WINDOW }));
+}
+
+/** Hasło tak, jak przechowuje je strona Gofile: SHA-256 szesnastkowo. */
+async function hashed(password) {
+  const c = globalThis.crypto;
+  if (!c || !c.subtle) throw new Error("tu nie da się zaszyfrować hasła");
+  const sum = await c.subtle.digest("SHA-256", new TextEncoder().encode(password));
+  return Array.from(new Uint8Array(sum), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Zmiana folderu: { dir, id, password?, days? } (`password` "" usuwa hasło, `days` 0 – datę wygaśnięcia). */
+async function applyFolder(c) {
+  const token = ownToken() || (guest && guest.token);
+  const set = (attribute, attributeValue) => api(`/contents/${uuid(c.dir)}/update`, token, { attribute, attributeValue }, "PUT");
+  const mark = async (key, value) => {
+    for (const f of files) if (f.dir === c.dir) { if (value) f[key] = value; else delete f[key]; }
+    await saveFiles();
+  };
+  let notice = ["info", "Zapisano."];
+  try {
+    if (!token) throw new Error("brak tokenu konta");
+    if (c.password !== undefined) {
+      await set("password", c.password ? await hashed(c.password) : "");
+      await mark("pw", Boolean(c.password));
+    }
+    if (c.days !== undefined) {
+      const at = c.days ? Math.floor(Date.now() / 1000) + c.days * 86400 : 0;
+      await set("expiry", at || "");
+      await mark("exp", at * 1000);
+    }
+  } catch (e) {
+    notice = ["error", `Nie udało się zapisać: ${reason(e)}`];
+  }
+  if (folderOf === c.id) await drawFolder(notice);
+  if (shown) await draw();
+}
+
 function openAccount() {
   accountShown = true;
   tokenShown = false;
@@ -323,17 +423,17 @@ const REFUSALS = {
   "error-token": "Gofile odrzucił token konta",
   "error-limits": "konto Gofile jest pełne (limit miejsca albo liczby plików)",
   "error-rateLimit": "za dużo wysyłek naraz, Gofile prosi o przerwę",
-  "error-notFound": "Gofile nie zna tego folderu",
-  "error-owner": "folder należy do innego konta Gofile",
-  "error-notOwner": "folder należy do innego konta Gofile",
+  "error-notFound": "Gofile nie zna tego folderu albo pliku",
+  "error-owner": "plik albo folder należy do innego konta Gofile",
+  "error-notOwner": "plik albo folder należy do innego konta Gofile",
   "error-notPremium": "ta funkcja wymaga konta Gofile Premium",
 };
 
 /** Powód odmowy dla użytkownika ze stanu odpowiedzi Gofile. */
 function refusal(status) {
-  if (typeof status !== "string") return "nieczytelna odpowiedź serwera Gofile";
+  if (!status || typeof status !== "string") return "nieczytelna odpowiedź serwera Gofile";
   return Object.hasOwn(REFUSALS, status) ? REFUSALS[status]
-    : `Gofile odmówił przyjęcia pliku (${status.replace(/^error-/, "").slice(0, 60)})`;
+    : `Gofile odmówił (${status.replace(/^error-/, "").slice(0, 60)})`;
 }
 
 /** Odpowiedź na wysłany plik: { url, id, dir } albo wyjątek z powodem (`status` – stan podany przez Gofile). */
@@ -394,6 +494,12 @@ const act = {
   open: (f) => hejka.openUrl(f.url),
   insert: (f) => hejka.insertText(f.account, f.to, f.url)
     .catch((e) => hejka.notify(`Nie udało się wstawić odnośnika: ${reason(e)}`)),
+  folder: (f) => { folderOf = f.id; return drawFolder(); },
+  remove: (f) => {
+    asked = f.id;
+    return hejka.dialog(ASK_DELETE, { title: "Usunąć plik z Gofile?", buttons: ["yes", "no"],
+      text: `Plik „${f.name.slice(0, 120)}” zniknie z Gofile i z tej listy. Rozmówca już go nie pobierze. Tego nie da się cofnąć.` });
+  },
   forget: async (f) => {
     files = files.filter((x) => x.id !== f.id);
     if (selected === f.id) selected = null;
@@ -416,11 +522,36 @@ hejka.on("view-event", ui.on("pliki", {
   "button:open": () => onFile("open", selected),
   "button:insert": () => onFile("insert", selected),
   "button:forget": () => onFile("forget", selected),
+  "button:folder": () => onFile("folder", selected),
+  "button:remove": () => onFile("remove", selected),
   "button:all": () => { only = null; return draw(); },
   "button:account": openAccount,
   "button:settings": () => hejka.open("settings"),
   "button:clear": () => hejka.dialog(ASK_CLEAR, { title: "Wyczyścić listę?", buttons: ["yes", "no"],
     text: "Odnośniki znikną z tej listy. Pliki na Gofile i wiadomości w rozmowach zostaną." }),
+}));
+
+hejka.on("view-event", ui.on("folder", {
+  "button:apply": (ev) => {
+    const f = files.find((x) => x.id === folderOf);
+    if (!f || !f.dir) return undefined;
+    const v = ev.values || {};
+    const password = String(v.haslo || "");
+    const days = String(v.wygasa || "");
+    const c = { dir: f.dir, id: f.id };
+    if (password && (password.length < 4 || password.length > 100)) return drawFolder(["error", "Hasło musi mieć od 4 do 100 znaków."]);
+    if (password && v.bez_hasla === "1") return drawFolder(["error", "Wpisz nowe hasło albo zaznacz „Usuń hasło”, nie oba naraz."]);
+    if (password) c.password = password;
+    else if (v.bez_hasla === "1") c.password = "";
+    if (days === "never") c.days = 0;
+    else if (["1", "7", "30"].includes(days)) c.days = Number(days);
+    if (c.password === undefined && c.days === undefined) return drawFolder(["info", "Nic nie zmieniono."]);
+    if (!c.days) return applyFolder(c);
+    asked = c;
+    return hejka.dialog(ASK_EXPIRY, { title: "Ustawić datę wygaśnięcia?", buttons: ["yes", "no"],
+      text: `${EXPIRY[days]}, ${when(Date.now() + c.days * 86400000)}, folder wygaśnie. Przy koncie gościa i bezpłatnym Gofile `
+        + "trwale usunie wtedy folder ze wszystkimi plikami. Przy koncie Premium pliki zostaną, ale odnośnik przestanie działać." });
+  },
 }));
 
 hejka.on("view-event", ui.on("konto", {
@@ -432,7 +563,14 @@ hejka.on("view-event", ui.on("konto", {
 }));
 
 hejka.on("dialog-reply", async (r) => {
-  if (r.button !== "yes") return;
+  const about = asked;
+  asked = null;
+  if (r.button !== "yes") {
+    if (r.request === ASK_EXPIRY && folderOf) await drawFolder(["info", "Nic nie zmieniono."]);
+    return;
+  }
+  if (r.request === ASK_DELETE && typeof about === "string") return removeFile(about);
+  if (r.request === ASK_EXPIRY && about && about.dir) return applyFolder(about);
   if (r.request === ASK_CLEAR) {
     files = [];
     selected = null;
@@ -448,7 +586,8 @@ hejka.on("dialog-reply", async (r) => {
 });
 
 hejka.on("view-closed", (v) => {
-  if (v.view === "konto") { accountShown = false; tokenShown = false; } else { shown = false; selected = null; only = null; }
+  if (v.view === "folder") folderOf = null;
+  else if (v.view === "konto") { accountShown = false; tokenShown = false; } else { shown = false; selected = null; only = null; }
 });
 
 hejka.on("settings", () => { if (accountShown) return drawAccount(); });
