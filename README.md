@@ -31,6 +31,18 @@ Program → „Pliki na Gofile…” pokazuje wysłane pliki (do 50 ostatnich; p
 wtyczki): rozmiar, datę, odbiorcę i odnośnik do skopiowania albo otwarcia w przeglądarce. Lista jest tylko na tym
 urządzeniu; usunięcie z niej nie usuwa pliku z Gofile. Zapisywanie wyłącza ustawienie „Pamiętaj wysłane pliki”.
 
+Od 1.2.0 lista jest podzielona na dni, a menu „⋮” pliku otwiera stronę, wstawia odnośnik do pola pisania rozmowy
+(tylko rozmowy z kontaktem, nie pokoje) albo usuwa wpis. Menu kontaktu → „Pliki wysłane przez Gofile…” pokazuje
+tylko pliki z tej rozmowy.
+
+## Konto Gofile
+
+Bez własnego tokenu wtyczka zakłada przy pierwszym pliku jedno konto gościa i używa go dalej; każdy plik ma osobny
+folder i odnośnik (do 1.1.0 każdy plik szedł na nowe konto). Okno „Konto Gofile…” (strona wtyczki albo przycisk
+w oknie plików) pokazuje rodzaj konta, zajęte miejsce i liczbę plików, a na życzenie token konta gościa – to jedyny
+sposób, żeby wrócić do tego konta, np. usunąć pliki na gofile.io. Gdy konta albo folderu nie da się przygotować, plik
+i tak zostaje wysłany do nowego folderu.
+
 ## Ustawienia
 
 Program → „Dodatki…” → Wtyczki → Gofile:
@@ -39,24 +51,29 @@ Program → „Dodatki…” → Wtyczki → Gofile:
 |---|---|
 | Tekst przed odnośnikiem | `{nazwa}` i `{rozmiar}` zamieniane na nazwę i rozmiar pliku; pusty – „nazwa, rozmiar: odnośnik” |
 | Pamiętaj wysłane pliki | lista w oknie „Pliki na Gofile” (domyślnie włączone) |
+| Jedno konto gościa | domyślnie włączone; wyłączone – nowe konto gościa dla każdego pliku |
+| Jeden folder na rozmowę | domyślnie wyłączone; kolejne pliki w rozmowie mają wspólny odnośnik – kto go zna, widzi cały folder |
 | Serwer wysyłania | domyślnie `upload.gofile.io`; można wpisać serwer regionu w domenie gofile.io |
-| Token konta Gofile | nieobowiązkowy (profil na gofile.io); bez niego każdy plik trafia do nowego folderu gościa |
-| Identyfikator folderu | nieobowiązkowy, tylko z tokenem – folder na koncie |
+| Token konta Gofile | nieobowiązkowy (profil na gofile.io); bez niego pliki idą na konto gościa |
+| Identyfikator folderu | nieobowiązkowy, tylko z tokenem – folder na koncie; ważniejszy niż „Jeden folder na rozmowę” |
 
 ## Uprawnienia
 
 - `files.upload` – forma doręczenia w oknie „Forma doręczenia”;
-- `http` – tylko serwery `*.gofile.io` (tam program wysyła pliki);
+- `http` – tylko serwery `*.gofile.io` (wysyłanie plików, konto i foldery);
 - `notify` – podpowiedź o złych ustawieniach;
-- `storage` – lista wysłanych plików;
-- `ui.windows` – okno „Pliki na Gofile”.
+- `chat.insert` – wstawianie odnośnika do pola pisania (nie wysyła);
+- `storage` – lista wysłanych plików, konto gościa z tokenem i foldery rozmów;
+- `ui.windows` – okna „Pliki na Gofile” i „Konto Gofile”.
 
-Token trafia tylko w nagłówku `Authorization` żądania do gofile.io.
+Token trafia tylko do gofile.io, zawsze przez HTTPS: w nagłówku `Authorization` przy pliku, w adresie zapytania
+o stan konta i w treści prośby o nowy folder. Nie ma go w dzienniku wtyczki.
 
 ## Paczka
 
 ```bash
 ./build.sh            # gofile.hjk (wymaga Hejka-IM-SDK obok albo HEJKA_SDK)
+node tools/test.mjs   # testy bez sieci; widoki sprawdza hejka-view-check (PATH albo HEJKA_VIEW_CHECK)
 ```
 
 Instalacja: Program → „Zainstaluj dodatek z pliku…” albo przeciągnięcie `gofile.hjk` na okno programu.
